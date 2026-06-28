@@ -1,0 +1,7 @@
+telethon
+groq
+ccxt
+pandas
+streamlit
+python-dotenv
+requests
