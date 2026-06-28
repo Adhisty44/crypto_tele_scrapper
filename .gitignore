@@ -1,0 +1,14 @@
+# Kunci Sesi Akses Akun Telegram (Sangat Sensitif!)
+*.session
+*.session-journal
+
+# Database Finansial & File Log Lokal
+*.db
+*.log
+*.html
+
+# Folder Environment Virtual & Cache Runtime Python
+.venv/
+venv/
+__pycache__/
+.env
