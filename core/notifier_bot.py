@@ -1,4 +1,7 @@
+import os
 import requests
+from dotenv import load_dotenv
+
 
 # ⚠️ ISI KREDENSIAL BOT TELEGRAM NOTIFIKASI KAMU DI SINI:
 load_dotenv()

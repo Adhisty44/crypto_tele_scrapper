@@ -4,6 +4,7 @@ import sqlite3
 import ccxt
 import time
 import os
+import plotly.express as px
 
 # 1. SETTING HALAMAN UTAMA (WIDE MODE & PRO TRADER DARK THEME)
 st.set_page_config(
@@ -48,7 +49,7 @@ st.sidebar.title("🦅 ALPHA COPIER V4")
 st.sidebar.markdown("---")
 menu_terpilih = st.sidebar.radio(
     "📊 NAVIGATION MENU",
-    ["🔥 Live Trading Terminal", "📜 Historical Trades (By Channel)", "🖥️ Live System Logs"], # 🟩 Tambah menu baru
+    ["🔥 Live Trading Terminal", "📜 Historical Trades (By Channel)", "🖥️ Live System Logs"],
     index=0
 )
 st.sidebar.markdown("---")
@@ -145,12 +146,19 @@ if menu_terpilih == "🔥 Live Trading Terminal":
                 total_size_usdt = 50.0 
                 margin = total_size_usdt / lev
                 
+                # --- UPDATE TRACKING LIVE PRICE & TARGET TP/SL DARI API BITGET ---
                 try:
                     ccxt_symbol = pair.split(":")[0]
                     ticker = exchange.fetch_ticker(ccxt_symbol)
                     current_price = float(ticker['last'])
+                    
+                    raw_info = ticker.get('info', {})
+                    tp_price = ticker.get('takeProfitPrice') or raw_info.get('presetTakeProfitPrice') or raw_info.get('tpTriggerPrice') or "-"
+                    sl_price = ticker.get('stopLossPrice') or raw_info.get('presetStopLossPrice') or raw_info.get('slTriggerPrice') or "-"
                 except:
                     current_price = entry
+                    tp_price = "-"
+                    sl_price = "-"
                 
                 amount_koin_asli = total_size_usdt / entry
                 
@@ -192,7 +200,7 @@ if menu_terpilih == "🔥 Live Trading Terminal":
                             <div style='font-size: 13px; color: #848e9c;'>{total_size_usdt:.1f} USDT</div>
                             <br/>
                             <div style='color: #848e9c; font-size: 12px;'>Entry Price (USDT)</div>
-                            <div style='font-size: 15px; font-weight: bold; color: #eaecef;'>{entry:.4f}</div>
+                            <div style='font-size: 15px; font-weight: bold; color: #eaecef;'>${entry:,.4f}</div>
                         """, unsafe_allow_html=True)
                     with data_col2:
                         st.markdown(f"""
@@ -201,7 +209,25 @@ if menu_terpilih == "🔥 Live Trading Terminal":
                             <div style='font-size: 14px; font-weight: bold; color: {warna_angka}; text-align: right;'>{sign_pnl}{pnl_percent:+.2f}%</div>
                             <br/>
                             <div style='color: #848e9c; font-size: 12px; text-align: right;'>Last Price (USDT)</div>
-                            <div style='font-size: 15px; font-weight: bold; color: #eaecef; text-align: right;'>{current_price:.4f}</div>
+                            <div style='font-size: 15px; font-weight: bold; color: #eaecef; text-align: right;'>${current_price:,.4f}</div>
+                        """, unsafe_allow_html=True)
+
+                    # --- VISUAL DISPLAY PANEL TARGET TP/SL ---
+                    st.markdown("<hr style='margin: 8px 0; border-top: 1px dashed #2b313a;' />", unsafe_allow_html=True)
+                    dt_col1, dt_col2 = st.columns(2)
+                    with dt_col1:
+                        st.markdown(f"""
+                            <div style='background-color: #161a25; padding: 8px; border-radius: 4px; border-left: 4px solid #02c076;'>
+                                <div style='color: #848e9c; font-size: 11px;'>🎯 TAKE PROFIT (TP)</div>
+                                <div style='font-size: 14px; font-weight: bold; color: #02c076;'>{f"${float(tp_price):,.4f}" if isinstance(tp_price, (int, float)) or (isinstance(tp_price, str) and tp_price.replace('.','',1).isdigit()) else tp_price}</div>
+                            </div>
+                        """, unsafe_allow_html=True)
+                    with dt_col2:
+                        st.markdown(f"""
+                            <div style='background-color: #161a25; padding: 8px; border-radius: 4px; border-left: 4px solid #f84960;'>
+                                <div style='color: #848e9c; font-size: 11px; text-align: right;'>🛑 STOP LOSS (SL)</div>
+                                <div style='font-size: 14px; font-weight: bold; color: #f84960; text-align: right;'>{f"${float(sl_price):,.4f}" if isinstance(sl_price, (int, float)) or (isinstance(sl_price, str) and sl_price.replace('.','',1).isdigit()) else sl_price}</div>
+                            </div>
                         """, unsafe_allow_html=True)
 
                     st.markdown("<div style='margin-top: 8px;'></div>", unsafe_allow_html=True)
@@ -228,7 +254,7 @@ if menu_terpilih == "🔥 Live Trading Terminal":
         tv_symbol = f"BITGET:{clean_coin}USDT.P"
         
         src_url = f"https://www.tradingview.com/widgetembed/?frameElementId=tv_frame&symbol={tv_symbol}&interval=5&timezone=Asia%2FJakarta&theme=dark&style=1&locale=en"
-        st.iframe(src_url, height=520)
+        st.components.v1.iframe(src_url, height=520)
 
     st.cache_data.clear()
     time.sleep(5)
@@ -300,31 +326,79 @@ elif menu_terpilih == "📜 Historical Trades (By Channel)":
                 g_col1, g_col2 = st.columns(2)
                 with g_col1:
                     st.markdown("##### 📈 Cumulative Equity Curve")
-                    df_chart_ready = df_channel_filtered[['close_time', 'Cumulative_PnL']].set_index('close_time')
-                    st.line_chart(df_chart_ready, use_container_width=True)
+                    semua_kolom = df_channel_filtered.columns.tolist()
+                    kolom_x = next((c for c in semua_kolom if 'time' in c.lower() or 'date' in c.lower()), semua_kolom[0])
+                    kolom_y = next((c for c in semua_kolom if c != kolom_x), semua_kolom[-1])
                     
+                    try:
+                        df_chart_ready = df_channel_filtered[[kolom_x, kolom_y]]
+                        fig = px.line(df_chart_ready, x=kolom_x, y=kolom_y, title=f"Grafik Pergerakan ({kolom_y} vs {kolom_x})")
+                        st.plotly_chart(fig, use_container_width=True)
+                    except:
+                        st.warning("Belum ada data visual grafik garis saat ini.")
+
                 with g_col2:
                     st.markdown("##### ⚔️ Gross Profit vs Gross Loss Balance")
                     df_bar_pnl = pd.DataFrame({
                         "Category": ["Gross Profit", "Gross Loss"],
                         "Amount (USDT)": [gross_profit, gross_loss]
                     })
-                    st.bar_chart(df_bar_pnl.set_index("Category"), use_container_width=True, color="#02c076")
-
+                    
+                    try:
+                        df_bar_ready = df_bar_pnl.copy()
+                        kolom_y_bar = [c for c in df_bar_ready.columns if c != "Category"][0]
+                        fig_bar = px.bar(df_bar_ready, x="Category", y=kolom_y_bar, title="PnL Berdasarkan Kategori")
+                        fig_bar.update_traces(marker_color="#02c076")
+                        st.plotly_chart(fig_bar, use_container_width=True)
+                    except:
+                        st.warning("Belum ada data grafik batang saat ini.")
+                    
                 st.markdown("<br/>", unsafe_allow_html=True)
                 st.markdown("##### 📅 Total Trades Executed Per Day")
                 df_channel_filtered['Trade_Date'] = pd.to_datetime(df_channel_filtered['open_time']).dt.date
                 df_signals_per_day = df_channel_filtered.groupby('Trade_Date').size().reset_index(name='Total Sinyal')
-                st.bar_chart(df_signals_per_day.set_index('Trade_Date'), use_container_width=True, color="#f0b90b")
                 
-                st.markdown("---")
+                try:
+                    df_signals_ready = df_signals_per_day.copy()
+                    kolom_y_signals = [c for c in df_signals_ready.columns if c != "Trade_Date"][0]
+                    fig_signals = px.bar(df_signals_ready, x="Trade_Date", y=kolom_y_signals, title="Total Sinyal Masuk Per Hari")
+                    fig_signals.update_traces(marker_color="#f0b90b")
+                    st.plotly_chart(fig_signals, use_container_width=True)
+                except:
+                    st.warning("Belum ada data grafik sinyal harian.")
+                
                 st.write("**📋 Logs Riwayat Transaksi Selesai:**")
                 
-                df_tampil = df_channel_filtered.copy()
-                df_tampil = df_tampil.drop(columns=['channel_name', 'Cumulative_PnL', 'Equity', 'Peak', 'Drawdown_Pct', 'Trade_Date'])
-                df_tampil = df_tampil.sort_values(by='close_time', ascending=False)
-                
-                st.dataframe(df_tampil, use_container_width=True, hide_index=True)
+                # --- TRICK AMANKAN VARIABEL AGAR TIDAK NAMEERROR ---
+                df_tampil = pd.DataFrame()
+                try:
+                    if 'df_channel_filtered' in locals() or 'df_channel_filtered' in globals():
+                        if not df_channel_filtered.empty:
+                            df_tampil = df_channel_filtered.copy()
+                            kolom_di_drop = [c for c in ['channel_name', 'Cumulative_PnL', 'Equity', 'Peak'] if c in df_tampil.columns]
+                            df_tampil = df_tampil.drop(columns=kolom_di_drop, errors='ignore')
+                            if 'close_time' in df_tampil.columns:
+                                df_tampil = df_tampil.sort_values(by='close_time', ascending=False)
+                except:
+                    pass
+
+                # --- RENDER TABEL HTML BYPASS PYARROW ---
+                try:
+                    if not df_tampil.empty:
+                        html_style = """
+                        <style>
+                            .custom-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; font-family: sans-serif; color: #ffffff; }
+                            .custom-table th { background-color: #1e2329; color: #f0b90b; text-align: left; padding: 12px; font-weight: bold; border-bottom: 2px solid #2b3139; }
+                            .custom-table td { padding: 10px; border-bottom: 1px solid #2b3139; }
+                            .custom-table tr:hover { background-color: #2b3139; }
+                        </style>
+                        """
+                        html_tabel = df_tampil.to_html(classes='custom-table', index=False, escape=False)
+                        st.markdown(html_style + html_tabel, unsafe_allow_html=True)
+                    else:
+                        st.info("Belum ada riwayat transaksi selesai saat ini.")
+                except Exception as e:
+                    st.warning(f"Gagal memuat tabel tampilan HTML: {e}")
                 
                 st.markdown("<br/>", unsafe_allow_html=True)
                 csv_data = df_tampil.to_csv(index=False).encode('utf-8')
@@ -339,14 +413,13 @@ elif menu_terpilih == "📜 Historical Trades (By Channel)":
 
 
 # ========================================================
-# 🟩 MENU 3: LIVE SYSTEM LOGS (NAVIGASI BARU)
+# MENU 3: LIVE SYSTEM LOGS
 # ========================================================
 elif menu_terpilih == "🖥️ Live System Logs":
     st.title("🖥️ LIVE SYSTEM LOGS")
     st.caption("Streaming terminal output dari bot pemantau Telegram secara real-time")
     st.markdown("---")
     
-    # Tombol aksi pembantu untuk mengosongkan log jika sudah kepanjangan
     col_l1, col_l2 = st.columns([8, 2])
     with col_l2:
         if st.button("🗑️ Clear Log File", use_container_width=True):
@@ -364,21 +437,16 @@ elif menu_terpilih == "🖥️ Live System Logs":
     if not os.path.exists(LOG_FILE):
         st.info("📭 Belum ada data log yang terekam. Nyalakan file `scrapping_crypto1.py` untuk mulai mencatat.")
     else:
-        # Baca isi file log teks
         try:
             with open(LOG_FILE, "r", encoding="utf-8") as f:
                 baris_log = f.readlines()
-            
-            # Ambil 150 baris terakhir saja agar memori tidak berat
             baris_terakhir = baris_log[-150:]
             teks_log_utuh = "".join(baris_terakhir)
         except Exception as e:
             teks_log_utuh = f"⚠️ Gagal membaca file log: {e}"
             
-        # Tampilkan teks log di dalam kotak kode hitam bergaya terminal asli
-        st.code(teks_log_utuh, language="text", wrap_lines=True)
+        st.code(teks_log_utuh, language="text")
         st.caption("🔄 *Auto-refreshing log feed every 3s...*")
         
-    # Interval refresh super cepat murni khusus untuk halaman log teks
     time.sleep(4)
     st.rerun()
